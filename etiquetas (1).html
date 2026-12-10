@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Etiquetas de precio · Control de Fechas</title>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" defer></script>
+<style id="estiloPagina"></style>
+<style>
+  :root { --azul:#0d47a1; --azul2:#1565c0; --gris:#f2f4f7; --borde:#d8dde5; --texto:#1b1f24; --verde:#2e7d32; --rojo:#c62828; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--gris); color:var(--texto); padding-bottom:150px; }
+  header { background:var(--azul); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header a { color:#fff; font-size:13px; opacity:.85; }
+  main { max-width:640px; margin:0 auto; padding:12px; }
+  .tarjeta { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .camara { position:relative; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:4/3; display:none; margin-bottom:10px; }
+  .camara.on { display:block; }
+  .camara video { width:100%; height:100%; object-fit:cover; }
+  .camara .mira { position:absolute; left:10%; right:10%; top:36%; height:28%; border:3px solid #fff; border-radius:12px; box-shadow:0 0 0 9999px rgba(0,0,0,.45); }
+  .camara .mira::after { content:''; position:absolute; left:6%; right:6%; top:50%; height:2px; background:#ff4d4d; box-shadow:0 0 8px #ff4d4d; }
+  .fila { display:flex; gap:8px; align-items:center; }
+  button { font:inherit; border:0; border-radius:10px; padding:11px 14px; cursor:pointer; background:var(--azul2); color:#fff; font-weight:600; }
+  button.sec { background:#e3e8ef; color:var(--texto); }
+  button.peligro { background:#fdecea; color:var(--rojo); }
+  input, select { font:inherit; padding:10px; border:1px solid var(--borde); border-radius:10px; width:100%; background:#fff; }
+  .grande { width:100%; padding:14px; font-size:17px; }
+  .estado { font-size:13px; color:#5b6573; margin-top:8px; min-height:18px; }
+  .item { border-top:1px solid var(--borde); padding:12px 0; }
+  .item:first-child { border-top:0; }
+  .item .arriba { display:flex; gap:10px; align-items:flex-start; }
+  .item .info { flex:1; min-width:0; }
+  .item .nom { font-weight:700; font-size:15px; }
+  .item .cod { font-size:12px; color:#5b6573; font-family:ui-monospace,monospace; margin-top:2px; }
+  .item canvas { width:150px; height:75px; flex:none; }
+  .item .controles { display:flex; gap:8px; margin-top:10px; align-items:center; flex-wrap:wrap; }
+  .precio { width:130px; }
+  .inMarca { margin-top:6px; padding:7px 10px; font-size:14px; }
+  .precio input { font-weight:700; }
+  .copias { display:flex; align-items:center; border:1px solid var(--borde); border-radius:10px; overflow:hidden; }
+  .copias button { background:#fff; color:var(--texto); border-radius:0; padding:8px 12px; font-size:18px; }
+  .copias span { min-width:30px; text-align:center; font-weight:700; }
+  .guardado { font-size:12px; color:var(--verde); }
+  .error { color:var(--rojo); }
+  .vacio { text-align:center; color:#5b6573; padding:20px 8px; }
+  .pie { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--borde); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); z-index:5; }
+  .pie .in { max-width:640px; margin:0 auto; display:grid; gap:8px; }
+  .pie .botones { display:grid; grid-template-columns:2fr 1fr 1fr; gap:8px; }
+  .aviso { position:fixed; left:50%; bottom:130px; transform:translateX(-50%); background:#263238; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; z-index:20; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; text-align:center; }
+  .aviso.ver { opacity:1; }
+  .version { text-align:center; font-size:12px; color:#8a94a3; margin:16px 0; }
+
+  #impresion { display:none; }
+  #impresion img { width:60mm; height:30mm; display:block; }
+  .hoja-carta { display:grid; grid-template-columns:repeat(3,60mm); grid-auto-rows:30mm; column-gap:0; row-gap:0; padding:19.7mm 0 0 17.95mm; }
+  @media print {
+    body { background:#fff; padding:0; }
+    header, main, .pie, .aviso { display:none !important; }
+    #impresion { display:block; }
+    .salto { break-after:page; page-break-after:always; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏷️ Etiquetas de precio</h1>
+  <a href="index.html">← Control de Fechas</a>
+</header>
+
+<main>
+  <div class="tarjeta">
+    <div class="camara" id="camara">
+      <video id="video" playsinline muted></video>
+      <div class="mira"></div>
+    </div>
+    <button class="grande" id="btnCamara">📷 Escanear productos</button>
+    <div class="fila" style="margin-top:10px">
+      <input id="codManual" inputmode="numeric" placeholder="O escribe el código de barras" autocomplete="off">
+      <button id="btnAgregar">Agregar</button>
+    </div>
+    <div class="estado" id="estado">Cargando catálogo…</div>
+  </div>
+
+  <div class="tarjeta">
+    <div class="fila" style="justify-content:space-between;margin-bottom:4px">
+      <strong id="tituloLista">Productos (0)</strong>
+      <button class="peligro" id="btnVaciar" style="padding:7px 12px">Vaciar</button>
+    </div>
+    <div id="lista"></div>
+  </div>
+
+  <div class="version">Etiquetas · Control de Fechas · Versión 1</div>
+</main>
+
+<div class="pie">
+  <div class="in">
+    <select id="formato">
+      <option value="carta">Hoja carta · 24 etiquetas de 6 × 3 cm</option>
+      <option value="termica">Térmica · una etiqueta de 6 × 3 cm por página</option>
+    </select>
+    <div class="botones">
+      <button id="btnPdf">⬇️ Descargar PDF</button>
+      <button class="sec" id="btnCompartir">Enviar</button>
+      <button class="sec" id="btnImprimir">Imprimir</button>
+    </div>
+  </div>
+</div>
+
+<div id="impresion"></div>
+<div class="aviso" id="aviso"></div>
+
+<script>
+/* ======= CONFIGURACIÓN (la misma API_URL y CLAVE que tiene index.html de Control de Fechas) ======= */
+const API_URL = 'https://script.google.com/macros/s/AKfycbzgRsxwqs9gIvbmqK9glgSdQbvql7VxpGtmOIMNWJ80F0y_s7fMblvG0NXMl_yg-Rka/exec';
+const CLAVE   = 'CCN';
+/* =================================================================== */
+
+const $ = id => document.getElementById(id);
+const CLAVE_LISTA = 'cf_etiquetas_lista_v1';
+const CLAVE_CATALOGO = 'cf_etiquetas_catalogo_v1';
+const CLAVE_FORMATO = 'cf_etiquetas_formato_v1';
+
+// Usuario de Control de Fechas (lo guarda index.html en "cf-ctx")
+const USUARIO = (() => { try { const c = JSON.parse(localStorage.getItem('cf-ctx') || 'null') || {}; return { uid: String(c.uid || c.usuario || c.id || ''), nombre: String(c.nombre || c.responsable || '') }; } catch (e) { return { uid: '', nombre: '' }; } })();
+let catalogo = {};   // código -> {c, cat, p, pres, precio}
+let lista = [];      // [{c, copias, nombre, precio}]
+let flujo = null, detector = null, lectorZx = null, timerScan = null;
+let ultimo = { c: '', t: 0 };
+
+/* ---------- utilidades ---------- */
+function guardarLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function leerLocal(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+function norm(c) { c = String(c || '').trim().replace(/\s+/g, ''); if (/^\d{12}$/.test(c)) c = '0' + c; return c; }
+function aviso(t) { const a = $('aviso'); a.textContent = t; a.classList.add('ver'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('ver'), 1800); }
+function dinero(n) {
+  const v = Number(n);
+  if (n === '' || n == null || isNaN(v)) return '';
+  return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+const UNIDADES = new Set(['ML','L','LT','LTS','G','GR','KG','OZ','LB','CC','UD','UDS','UND']);
+function titulo(s) { // "CERVEZA TOÑA LATA 350 ML" -> "Cerveza Toña Lata 350 ml"
+  s = String(s || '').trim();
+  if (!s || s !== s.toUpperCase()) return s;
+  return s.toLowerCase().split(/(\s+)/).map(w => {
+    if (UNIDADES.has(w.toUpperCase()) || /^\d/.test(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join('');
+}
+function nombreDe(it) {
+  if (it.nombre) return titulo(it.nombre);
+  const k = catalogo[it.c];
+  return k ? (k.np ? titulo(k.np) : titulo(k.pres || k.p || '')) : '';   // primero el nombre de la lista de precios
+}
+function marcaDe(it) {
+  if (it.marca != null) return titulo(it.marca);   // escrita a mano en la lista (vacía = sin marca)
+  const k = catalogo[it.c]; if (!k) return ''; return k.marca ? titulo(k.marca) : (k.p ? titulo(k.p) : '');
+}
+function precioDe(it) { return it.precio != null && it.precio !== '' ? it.precio : (catalogo[it.c] ? catalogo[it.c].precio : null); }
+
+async function api(datos) {
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...datos, clave: CLAVE, uid: USUARIO.uid }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+  return j;
+}
+
+/* ---------- letra Poppins (archivos en el mismo repositorio) ---------- */
+const LETRA = { familia: 'Arial', pdf: null };
+async function cargarLetra() {
+  try {
+    const bajar = async f => { const r = await fetch(f); if (!r.ok) throw new Error(f); return r.arrayBuffer(); };
+    const [neg, reg] = await Promise.all([bajar('Poppins-Bold.ttf'), bajar('Poppins-Regular.ttf')]);
+    document.fonts.add(await new FontFace('PoppinsEtq', neg, { weight: '700' }).load());
+    document.fonts.add(await new FontFace('PoppinsEtq', reg, { weight: '400' }).load());
+    const b64 = buf => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+    LETRA.familia = 'PoppinsEtq';
+    LETRA.pdf = { bold: b64(neg), normal: b64(reg) };
+  } catch (e) { console.warn('Sin Poppins, se usa Arial/Helvetica', e); }
+}
+
+/* ---------- código de barras ---------- */
+function digitoEAN(s) { let t = 0; for (let i = 0; i < s.length; i++) t += (+s[i]) * ((s.length - i) % 2 ? 3 : 1); return (10 - t % 10) % 10; }
+function barra(c) { // devuelve formato, valor y texto visible
+  if (/^\d{13}$/.test(c) && digitoEAN(c.slice(0, 12)) == c[12]) {
+    if (c[0] === '0') return { fmt: 'UPC', val: c.slice(1), ver: c.slice(1) };   // UPC-A como en el ejemplo
+    return { fmt: 'EAN13', val: c, ver: c };
+  }
+  if (/^\d{8}$/.test(c) && digitoEAN(c.slice(0, 7)) == c[7]) return { fmt: 'EAN8', val: c, ver: c };
+  return { fmt: 'CODE128', val: c, ver: c };
+}
+function modulosBarra(c) { // cadena de 1 y 0 (1 = barra negra)
+  const b = barra(c), obj = {};
+  try { JsBarcode(obj, b.val, { format: b.fmt, flat: true }); }
+  catch (e) { JsBarcode(obj, c, { format: 'CODE128', flat: true }); }
+  return obj.encodings.map(x => x.data).join('');
+}
+
+/* ---------- DISEÑO DE LA ETIQUETA (medidas en mm, tomadas del ejemplo) ---------- */
+const PT = 0.3528; // 1 punto = 0.3528 mm
+const lienzoMedir = document.createElement('canvas').getContext('2d');
+function medir(txt, negrita, pt) { lienzoMedir.font = `${negrita ? 700 : 400} ${pt * PT * 10}px ${LETRA.familia}`; return lienzoMedir.measureText(txt).width / 10; }
+function ajustar(txt, negrita, ptMax, ptMin, ancho) { // achica la letra para que quepa; si no, corta con …
+  let pt = ptMax, w = medir(txt, negrita, pt);
+  if (w > ancho) { pt = Math.max(ptMin, ptMax * ancho / w); w = medir(txt, negrita, pt); }
+  while (w > ancho && txt.length > 1) { txt = txt.slice(0, -2).trimEnd() + '…'; w = medir(txt, negrita, pt); }
+  return { txt, pt };
+}
+function disenar(it) {
+  const ops = [];
+  const nombre = nombreDe(it) || it.c, marca = marcaDe(it), b = barra(it.c), p = precioDe(it);
+  // borde
+  ops.push({ t: 'rect', x: 0.125, y: 0.125, w: 59.75, h: 29.75, lw: 0.25 });
+  // nombre (negrita, arriba)
+  const n = ajustar(nombre, true, 8.5, 6.2, 56.1);
+  ops.push({ t: 'texto', s: n.txt, x: 1.95, y: 3.98, pt: n.pt, neg: true, al: 'left' });
+  // marca (izquierda) y código (derecha)
+  const anchoCod = medir(b.ver, false, 6.9);
+  ops.push({ t: 'texto', s: b.ver, x: 58.1, y: 7.45, pt: 6.9, neg: false, al: 'right' });
+  if (marca) { const m = ajustar(marca, true, 6.9, 5.5, 56.1 - anchoCod - 2); ops.push({ t: 'texto', s: m.txt, x: 2.0, y: 7.45, pt: m.pt, neg: true, al: 'left' }); }
+  // código de barras centrado
+  const mods = modulosBarra(it.c);
+  const mod = Math.min(0.41, 52 / mods.length);
+  ops.push({ t: 'barras', x: 30 - mods.length * mod / 2, y: 9.31, h: 8.47, mod, data: mods });
+  // precio grande abajo
+  if (p != null && p !== '') {
+    const pr = ajustar('C$' + dinero(p), true, 19, 12, 56);
+    ops.push({ t: 'texto', s: pr.txt, x: 30, y: 27.95, pt: pr.pt, neg: true, al: 'center' });
+  }
+  return ops;
+}
+function dibujarCanvas(it, k) { // k = píxeles por mm
+  const cv = document.createElement('canvas'); cv.width = Math.round(60 * k); cv.height = Math.round(30 * k);
+  const x = cv.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#000'; x.strokeStyle = '#000';
+  disenar(it).forEach(o => {
+    if (o.t === 'rect') { x.lineWidth = o.lw * k; x.strokeRect(o.x * k, o.y * k, o.w * k, o.h * k); }
+    else if (o.t === 'texto') { x.font = `${o.neg ? 700 : 400} ${o.pt * PT * k}px ${LETRA.familia}`; x.textAlign = o.al; x.textBaseline = 'alphabetic'; x.fillText(o.s, o.x * k, o.y * k); }
+    else if (o.t === 'barras') { recorrerBarras(o, (bx, bw) => x.fillRect(bx * k, o.y * k, bw * k, o.h * k)); }
+  });
+  return cv;
+}
+function recorrerBarras(o, pintar) {
+  let i = 0; const d = o.data;
+  while (i < d.length) { if (d[i] === '1') { let j = i; while (d[j] === '1') j++; pintar(o.x + i * o.mod, (j - i) * o.mod); i = j; } else i++; }
+}
+function dibujarPdf(doc, it, ox, oy) {
+  doc.setTextColor(0); doc.setDrawColor(0); doc.setFillColor(0);
+  disenar(it).forEach(o => {
+    if (o.t === 'rect') { doc.setLineWidth(o.lw); doc.rect(ox + o.x, oy + o.y, o.w, o.h, 'S'); }
+    else if (o.t === 'texto') {
+      doc.setFont(LETRA.pdf ? 'Poppins' : 'helvetica', o.neg ? 'bold' : 'normal'); doc.setFontSize(o.pt);
+      doc.text(o.s, ox + o.x, oy + o.y, { align: o.al });
+    }
+    else if (o.t === 'barras') { recorrerBarras(o, (bx, bw) => doc.rect(ox + bx, oy + o.y, bw, o.h, 'F')); }
+  });
+}
+
+/* ---------- catálogo ---------- */
+async function cargarCatalogo() {
+  const cache = leerLocal(CLAVE_CATALOGO, null);
+  if (cache) { catalogo = cache; pintar(); }
+  try {
+    const r = await api({ accion: 'etq_data' });
+    catalogo = {};
+    r.items.forEach(x => { catalogo[norm(x.c)] = x; });
+    guardarLocal(CLAVE_CATALOGO, catalogo);
+    $('estado').textContent = `Catálogo listo: ${r.items.length} códigos.`;
+    pintar();
+  } catch (e) {
+    $('estado').innerHTML = `<span class="error">No se pudo cargar el catálogo (${esc(e.message)}).</span>` + (cache ? ' Usando la copia guardada.' : '');
+  }
+}
+
+/* ---------- lista ---------- */
+function agregar(codigo) {
+  const c = norm(codigo);
+  if (!c) return;
+  const ya = lista.find(x => x.c === c);
+  if (ya) { ya.copias++; aviso(`${nombreDe(ya) || c} · ${ya.copias} copias`); }
+  else {
+    lista.unshift({ c, copias: 1, nombre: '', precio: null });
+    aviso(catalogo[c] ? (nombreDe({ c }) || c) : `Código nuevo ${c}: escribe el nombre`);
+  }
+  guardarLocal(CLAVE_LISTA, lista);
+  pintar();
+}
+function vistaPrevia(it) { const cv = dibujarCanvas(it, 8); cv.title = 'Así queda la etiqueta'; return cv; }
+
+function pintar() {
+  const cont = $('lista');
+  const total = lista.reduce((s, x) => s + x.copias, 0);
+  $('tituloLista').textContent = `Productos (${lista.length}) · ${total} etiquetas`;
+  $('btnPdf').textContent = `⬇️ Descargar PDF`;
+  if (!lista.length) { cont.innerHTML = '<div class="vacio">Escanea productos para hacer sus etiquetas.</div>'; return; }
+  cont.innerHTML = '';
+  lista.forEach((it, i) => {
+    const k = catalogo[it.c];
+    const conocido = !!k && !!(k.np || k.p || k.pres);
+    const p = precioDe(it);
+    const fila = document.createElement('div');
+    fila.className = 'item';
+    fila.innerHTML = `
+      <div class="arriba">
+        <div class="info">
+          ${conocido ? `<div class="nom">${esc(nombreDe(it))}</div>`
+                     : `<input class="inNombre" placeholder="Nombre del producto" value="${esc(it.nombre || (k ? k.pres : '') || '')}">`}
+          <div class="cod">${esc(it.c)}${k && k.cat ? ' · ' + esc(k.cat) : ''}</div>
+          <input class="inMarca" placeholder="Marca (2.ª línea de la etiqueta)" value="${esc(marcaDe(it))}" maxlength="40">
+        </div>
+        <span class="vista"></span>
+      </div>
+      <div class="controles">
+        <div class="precio"><input class="inPrecio" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Precio C$" value="${p != null ? p : ''}"></div>
+        <div class="copias"><button class="menos">−</button><span>${it.copias}</span><button class="mas">+</button></div>
+        <button class="peligro quitar" style="padding:8px 12px">✕</button>
+        <span class="guardado"></span>
+      </div>`;
+    fila.querySelector('.vista').appendChild(vistaPrevia(it));
+    fila.querySelector('.menos').onclick = () => { if (it.copias > 1) { it.copias--; guardarLocal(CLAVE_LISTA, lista); pintar(); } };
+    fila.querySelector('.mas').onclick = () => { it.copias++; guardarLocal(CLAVE_LISTA, lista); pintar(); };
+    fila.querySelector('.quitar').onclick = () => { lista.splice(i, 1); guardarLocal(CLAVE_LISTA, lista); pintar(); };
+    const inN = fila.querySelector('.inNombre');
+    if (inN) inN.onchange = () => { it.nombre = inN.value.trim().toUpperCase(); guardarLocal(CLAVE_LISTA, lista); guardarPrecio(it, fila); };
+    const inM = fila.querySelector('.inMarca');
+    inM.onchange = () => { it.marca = inM.value.replace(/\s+/g, ' ').trim(); guardarLocal(CLAVE_LISTA, lista); guardarPrecio(it, fila, true); };
+    const inP = fila.querySelector('.inPrecio');
+    inP.onchange = () => { it.precio = inP.value === '' ? null : Number(inP.value); guardarLocal(CLAVE_LISTA, lista); guardarPrecio(it, fila); };
+    cont.appendChild(fila);
+  });
+}
+function refrescarVistas() { // sin perder lo que se está escribiendo
+  $('lista').querySelectorAll('.item').forEach((f, i) => { const it = lista[i]; if (!it) return; const v = f.querySelector('.vista'); v.innerHTML = ''; v.appendChild(vistaPrevia(it)); });
+}
+async function guardarPrecio(it, fila, soloMarca) {
+  refrescarVistas();
+  const p = precioDe(it), sinPrecio = p == null || p === '' || isNaN(p);
+  const marca = fila.querySelector('.guardado');
+  if (sinPrecio && !soloMarca) return;
+  marca.textContent = 'Guardando…'; marca.classList.remove('error');
+  try {
+    const datos = { accion: 'etq_precio', codigo: it.c, precio: sinPrecio ? '' : p, producto: it.nombre || '' };
+    if (it.marca != null) datos.marca = it.marca;
+    await api(datos);
+    if (!catalogo[it.c]) catalogo[it.c] = { c: it.c, cat: '', p: '', pres: it.nombre || '', precio: null };
+    if (!sinPrecio) catalogo[it.c].precio = Number(p);
+    if (it.marca != null) catalogo[it.c].marca = it.marca;
+    if (it.nombre && !catalogo[it.c].p) catalogo[it.c].pres = it.nombre;
+    guardarLocal(CLAVE_CATALOGO, catalogo);
+    marca.textContent = '✓ Guardado';
+  } catch (e) {
+    marca.textContent = 'No se guardó: ' + e.message; marca.classList.add('error');
+  }
+}
+
+/* ---------- etiquetas a sacar ---------- */
+function etiquetasParaSacar() {
+  if (!lista.length) { aviso('No hay productos en la lista'); return null; }
+  const sinPrecio = lista.filter(x => precioDe(x) == null || precioDe(x) === '');
+  if (sinPrecio.length && !confirm(`${sinPrecio.length} producto(s) no tienen precio. ¿Seguir de todos modos?`)) return null;
+  const todas = [];
+  lista.slice().reverse().forEach(it => { for (let k = 0; k < it.copias; k++) todas.push(it); });
+  return todas;
+}
+const CARTA = { x0: 17.95, y0: 19.7, pasoX: 60, pasoY: 30, cols: 3, filas: 8 };   // etiquetas pegadas, sin espacio
+
+/* ---------- PDF ---------- */
+function hacerPdf() {
+  const todas = etiquetasParaSacar(); if (!todas) return null;
+  if (!window.jspdf) { aviso('El generador de PDF aún no carga, intenta de nuevo'); return null; }
+  const { jsPDF } = window.jspdf;
+  const termica = $('formato').value === 'termica';
+  const doc = termica ? new jsPDF({ orientation: 'landscape', unit: 'mm', format: [60, 30], compress: true })
+                      : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
+  if (LETRA.pdf) {
+    doc.addFileToVFS('Poppins-Bold.ttf', LETRA.pdf.bold); doc.addFont('Poppins-Bold.ttf', 'Poppins', 'bold');
+    doc.addFileToVFS('Poppins-Regular.ttf', LETRA.pdf.normal); doc.addFont('Poppins-Regular.ttf', 'Poppins', 'normal');
+  }
+  const porHoja = CARTA.cols * CARTA.filas;
+  todas.forEach((it, i) => {
+    if (termica) { if (i) doc.addPage([60, 30], 'landscape'); dibujarPdf(doc, it, 0, 0); }
+    else {
+      const pos = i % porHoja; if (i && !pos) doc.addPage('letter', 'portrait');
+      dibujarPdf(doc, it, CARTA.x0 + (pos % CARTA.cols) * CARTA.pasoX, CARTA.y0 + Math.floor(pos / CARTA.cols) * CARTA.pasoY);
+    }
+  });
+  return doc;
+}
+function nombrePdf() {
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  return `etiquetas_precio_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}_6x3.pdf`;
+}
+function descargarPdf() { const doc = hacerPdf(); if (doc) { doc.save(nombrePdf()); aviso('PDF descargado'); } }
+async function compartirPdf() {
+  const doc = hacerPdf(); if (!doc) return;
+  const archivo = new File([doc.output('blob')], nombrePdf(), { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    try { await navigator.share({ files: [archivo], title: 'Etiquetas de precio' }); } catch (e) {}
+  } else { doc.save(nombrePdf()); aviso('Este teléfono no permite compartir; se descargó el PDF'); }
+}
+
+/* ---------- imprimir directo ---------- */
+function imprimir() {
+  const todas = etiquetasParaSacar(); if (!todas) return;
+  const zona = $('impresion'); zona.innerHTML = '';
+  const img = it => { const im = new Image(); im.src = dibujarCanvas(it, 12).toDataURL('image/png'); return im; };
+  if ($('formato').value === 'termica') {
+    $('estiloPagina').textContent = '@page { size: 60mm 30mm; margin: 0; }';
+    todas.forEach((it, i) => { const im = img(it); if (i < todas.length - 1) im.classList.add('salto'); zona.appendChild(im); });
+  } else {
+    $('estiloPagina').textContent = '@page { size: letter; margin: 0; }';
+    const porHoja = CARTA.cols * CARTA.filas;
+    for (let i = 0; i < todas.length; i += porHoja) {
+      const hoja = document.createElement('div'); hoja.className = 'hoja-carta';
+      if (i + porHoja < todas.length) hoja.classList.add('salto');
+      todas.slice(i, i + porHoja).forEach(it => hoja.appendChild(img(it)));
+      zona.appendChild(hoja);
+    }
+  }
+  setTimeout(() => window.print(), 300);
+}
+
+/* ---------- escáner en vivo ---------- */
+function pitido() {
+  try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+  try {
+    const ctx = pitido.ctx || (pitido.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 1500; g.gain.value = 0.15; o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.09);
+  } catch (e) {}
+}
+function leido(texto) {
+  if (!flujo && !lectorZx) return;            // ya se cerró: ignora lecturas tardías
+  const c = norm(texto);
+  if (!c) return;
+  cerrarCamara();                             // una lectura por vez
+  $('btnCamara').textContent = '📷 Escanear otro producto';
+  pitido(); agregar(c);
+}
+/* Recorta solo lo que está dentro del rectángulo (la cámara usa object-fit: cover) */
+const lienzoMarco = document.createElement('canvas');
+function recorteDeMarco(video, marco) {
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
+  const vr = video.getBoundingClientRect(), mr = marco.getBoundingClientRect(); if (!vr.width || !mr.width) return null;
+  const k = Math.max(vr.width / vw, vr.height / vh);
+  const ox = (vr.width - vw * k) / 2, oy = (vr.height - vh * k) / 2;
+  let sx = (mr.left - vr.left - ox) / k, sy = (mr.top - vr.top - oy) / k, sw = mr.width / k, sh = mr.height / k;
+  const mx = sw * 0.04, my = sh * 0.12; sx -= mx; sy -= my; sw += 2 * mx; sh += 2 * my;   // un poco de margen
+  sx = Math.max(0, sx); sy = Math.max(0, sy); sw = Math.min(vw - sx, sw); sh = Math.min(vh - sy, sh);
+  if (sw < 20 || sh < 20) return null;
+  const s = Math.min(1, 1280 / sw); lienzoMarco.width = Math.round(sw * s); lienzoMarco.height = Math.round(sh * s);
+  lienzoMarco.getContext('2d', { willReadFrequently: true }).drawImage(video, sx, sy, sw, sh, 0, 0, lienzoMarco.width, lienzoMarco.height);
+  return lienzoMarco;
+}
+async function abrirCamara() {
+  if (flujo || lectorZx) { cerrarCamara(); return; }
+  $('camara').classList.add('on'); $('btnCamara').textContent = '⏹️ Terminar de escanear';
+  const video = $('video');
+  try {
+    if ('BarcodeDetector' in window) {
+      const soportados = await BarcodeDetector.getSupportedFormats();
+      const quiero = ['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'].filter(f => soportados.includes(f));
+      if (quiero.length) detector = new BarcodeDetector({ formats: quiero });
+    }
+    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    video.srcObject = flujo; await video.play();
+    let leer;
+    if (detector) leer = async c => { const r = await detector.detect(c); return r.length ? r[0].rawValue : ''; };
+    else {
+      if (!window.ZXing) { aviso('Cargando lector…'); await new Promise(r => setTimeout(r, 1500)); }
+      const hints = new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      const zx = new ZXing.MultiFormatReader(); zx.setHints(hints);
+      leer = async c => { try { const r = zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)))); return r ? r.getText() : ''; } catch (e) { return ''; } };
+    }
+    const marco = document.querySelector('#camara .mira');
+    const ciclo = async () => {
+      if (!flujo) return;
+      try { const c = recorteDeMarco(video, marco); if (c) { const t = await leer(c); if (t) { leido(t); return; } } } catch (e) {}
+      timerScan = setTimeout(ciclo, 150);
+    };
+    ciclo();
+    $('estado').textContent = 'Pon el código dentro del rectángulo.';
+  } catch (e) {
+    cerrarCamara();
+    $('estado').innerHTML = `<span class="error">No se pudo abrir la cámara: ${esc(e.message)}</span>`;
+  }
+}
+function cerrarCamara() {
+  clearTimeout(timerScan);
+  if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; }
+  if (lectorZx) { try { lectorZx.reset(); } catch (e) {} lectorZx = null; }
+  detector = null;
+  $('video').srcObject = null;
+  $('camara').classList.remove('on');
+  if ($('btnCamara').textContent.startsWith('⏹')) $('btnCamara').textContent = '📷 Escanear productos';
+}
+
+/* ---------- inicio ---------- */
+$('btnCamara').onclick = abrirCamara;
+$('btnAgregar').onclick = () => { const v = $('codManual').value; if (v.trim()) { agregar(v); $('codManual').value = ''; } };
+$('codManual').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnAgregar').click(); });
+$('btnVaciar').onclick = () => { if (lista.length && confirm('¿Quitar todos los productos de la lista?')) { lista = []; guardarLocal(CLAVE_LISTA, lista); pintar(); } };
+$('btnPdf').onclick = descargarPdf;
+$('btnCompartir').onclick = compartirPdf;
+$('btnImprimir').onclick = imprimir;
+$('formato').value = leerLocal(CLAVE_FORMATO, 'carta');
+$('formato').onchange = () => guardarLocal(CLAVE_FORMATO, $('formato').value);
+
+lista = leerLocal(CLAVE_LISTA, []);
+if (!USUARIO.uid) {
+  document.querySelector('main').innerHTML = '<div class="tarjeta" style="text-align:center;padding:28px 16px"><b style="font-size:18px">Primero entra a Control de Fechas</b><p style="color:#5b6573">Abre Control de Fechas y escribe tu nombre. Después vuelve a Etiquetas desde el menú ☰.</p><a href="index.html" style="display:inline-block;margin-top:6px;background:#1565c0;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700">Ir a Control de Fechas</a></div>';
+  document.querySelector('.pie').style.display = 'none';
+}
+if (USUARIO.uid) cargarLetra().then(() => { pintar(); cargarCatalogo(); });
+</script>
+</body>
+</html>
