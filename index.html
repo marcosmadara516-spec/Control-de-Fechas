@@ -160,6 +160,8 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .caj-it[aria-current="true"]{background:var(--surface-2);color:var(--fg);font-weight:700}
 .caj-it .dot{width:9px;height:9px;border-radius:50%;background:var(--green);margin-left:auto;flex:none}
 .caj-sep{height:1px;background:var(--line);margin:8px 0}
+.cal-est{background:var(--surface-2);border-radius:12px;padding:14px;font-weight:600}
+.cal-est span{display:block;font-weight:400;font-size:.85rem;color:var(--muted);margin-top:2px}
 /* categorías */
 .cat-row{display:flex;align-items:center;gap:8px;background:var(--surface);border-bottom:1px solid var(--line);padding:6px max(8px,env(safe-area-inset-right,0px)) 6px max(16px,env(safe-area-inset-left,0px))}
 .cat-row .tx{flex:1;min-width:0;border:0;background:none;text-align:left;padding:12px 0;cursor:pointer}
@@ -200,7 +202,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
     <button class="chip" data-f="atendidos" aria-pressed="false">Atendidos</button>
   </div>
   <div id="lista" class="lista"><div class="cargando">Cargando…</div></div>
-  <p class="muted" style="text-align:center;font-size:.8rem;margin:20px 0 0">Control de Fechas · Versión 7</p>
+  <p class="muted" style="text-align:center;font-size:.8rem;margin:20px 0 0">Control de Fechas · Versión 8</p>
 </div>
 
 <!-- Menú lateral -->
@@ -224,10 +226,29 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
   <a class="caj-it" id="caj-etq" href="/Control-de-Fechas/etiquetas.html" style="text-decoration:none">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg>
     Crear etiquetas de precio</a>
+  <button class="caj-it" id="caj-cal" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    Recordatorios en Google Calendar</button>
   <button class="caj-it" id="caj-ajustes" type="button">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
     Cambiar mi nombre</button>
 </nav>
+
+<!-- Recordatorios en Google Calendar -->
+<section class="pant" id="p-cal" hidden aria-labelledby="p-cal-t">
+  <div class="pant-h"><b id="p-cal-t">Recordatorios en Calendar</b><button class="btn" id="cal-x" type="button">Cerrar</button></div>
+  <div class="pant-b"><div class="in gut">
+    <p class="muted" style="margin:0">El día que toca retirar, a las 7:00 a. m., te llega un recordatorio en Google Calendar con la lista de tus productos.</p>
+    <div class="cal-est" id="cal-estado">Revisando…</div>
+    <label class="f"><span>Tu correo de Gmail <span class="req">*</span></span><input id="cal-correo" type="email" inputmode="email" autocomplete="email" placeholder="nombre@gmail.com"></label>
+    <button class="btn pri big" id="cal-ok" type="button">Guardar y activar recordatorios</button>
+    <div class="nuevo" id="cal-pasos" hidden>
+      <p><b>Para terminar (solo una vez):</b></p>
+      <p>1. Abre tu Gmail: te llegó un correo para <b>agregar el calendario</b> "Retiros · <span class="cal-nom"></span>". Toca el enlace.</p>
+      <p>2. En la app <b>Google Calendar</b>: ☰ → Configuración → <b>Retiros · <span class="cal-nom"></span></b> → Notificaciones predeterminadas → <b>A la hora del evento</b>.</p>
+    </div>
+  </div></div>
+</section>
 
 <!-- Ajustes de categoría -->
 <section class="pant" id="p-cats" hidden aria-labelledby="p-cats-t">
@@ -486,6 +507,32 @@ function pintarCajon(){
 function abrirCajon(){pintarCajon();$("caj-fondo").hidden=false;$("cajon").classList.add("abierto");document.body.style.overflow="hidden"}
 function cerrarCajon(){$("caj-fondo").hidden=true;$("cajon").classList.remove("abierto");if([...document.querySelectorAll(".pant")].every(p=>p.hidden))document.body.style.overflow=""}
 $("btn-menu").onclick=abrirCajon;
+/* ---------- recordatorios en Google Calendar ---------- */
+const CAL={activo:true,correo:""};
+async function postEtq(datos){let r;
+  try{r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...datos,clave:CLAVE,uid:S.ctx.uid}),redirect:"follow"})}
+  catch(e){throw new Error("Sin conexión. Revisa tu internet.")}
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!j)throw new Error("Apps Script no respondió bien.");if(!j.ok)throw new Error(j.error||"Error desconocido");return j}
+function pintarCal(){document.querySelectorAll(".cal-nom").forEach(x=>x.textContent=S.ctx.responsable||"tu nombre");
+  $("cal-correo").value=CAL.correo||"";
+  $("cal-estado").innerHTML=!CAL.activo?`Todavía no están activados<span>Pide al administrador que active los recordatorios.</span>`
+    :CAL.correo?`✓ Activados para ${esc(CAL.correo)}<span>Si cambias el correo, el calendario pasa al correo nuevo.</span>`
+    :`Sin activar<span>Escribe tu correo de Gmail y toca el botón.</span>`;
+  $("cal-correo").disabled=$("cal-ok").disabled=!CAL.activo;$("cal-pasos").hidden=!CAL.correo}
+$("caj-cal").onclick=async()=>{cerrarCajon();
+  if(!S.ctx.responsable){pintarCtx();abrir("p-ctx");toast("Primero escribe tu nombre");return}
+  $("cal-estado").textContent="Revisando…";pintarCal();abrir("p-cal");
+  try{const j=await postEtq({accion:"etq_calestado"});CAL.activo=j.activo;CAL.correo=j.correo||""}catch(e){toast(e.message)}
+  pintarCal()};
+$("cal-x").onclick=()=>cerrar("p-cal");
+$("cal-ok").onclick=async()=>{const correo=$("cal-correo").value.trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)){toast("Escribe un correo válido");$("cal-correo").focus();return}
+  const b=$("cal-ok");b.disabled=true;b.textContent="Activando…";
+  try{const j=await postEtq({accion:"etq_correo",nombre:S.ctx.responsable,correo});CAL.correo=j.correo;pintarCal();
+    toast(`Listo: ${j.eventos} ${j.eventos===1?"recordatorio":"recordatorios"} en tu calendario`)}
+  catch(e){toast(e.message)}
+  finally{b.disabled=false;b.textContent="Guardar y activar recordatorios"}};
 $("caj-fondo").onclick=cerrarCajon;
 $("caj-cats").onclick=e=>{const b=e.target.closest("[data-sel]");if(!b)return;S.catSel=b.dataset.sel;cerrarCajon();renderLista();window.scrollTo(0,0)};
 $("caj-edit").onclick=()=>{cerrarCajon();pintarCats();abrir("p-cats")};
